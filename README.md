@@ -101,7 +101,6 @@ Because this MCP server spawns external binaries (`PROCESS_EXEC`), it enforces s
 blood-media-mcp/
 ├── package.blood                 # Package manifest & Blood capability list
 ├── Makefile                      # Convenience targets (setup, api-map, check, test, build)
-├── AGENT_PROMPT.md               # Original implementation brief
 ├── src/
 │   ├── main.blood                # Stdio MCP session, tool catalog and dispatch
 │   ├── tools/
@@ -121,7 +120,6 @@ blood-media-mcp/
 ├── docs/
 │   ├── architecture.md           # Capabilities, data flow & test seam design
 │   ├── tool-reference.md         # Full MCP tool contracts & example prompts
-│   └── codex-oss-application.md  # Maintainer readiness checklist & draft pitch
 └── .github/
     ├── ISSUE_TEMPLATE/
     ├── PULL_REQUEST_TEMPLATE.md
