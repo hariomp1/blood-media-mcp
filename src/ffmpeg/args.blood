@@ -1,0 +1,47 @@
+namespace blood_media_mcp
+
+// All builders include argv[0]. Paths always occupy their own arguments.
+pub fn probe_media_args(input_path: str) -> Vec<str> {
+  ["ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", "-show_streams", input_path.clone()]
+}
+
+priv fn decimal(value: f64) -> str {
+  let text = ""
+  text.push_f64_shortest_compact(value)
+  text
+}
+
+pub fn detect_silence_args(input_path: str, p: NoiseParams) -> Vec<str> {
+  let filter = "silencedetect=noise=${decimal(p.noise_db)}dB:d=${decimal(p.min_duration_sec)}"
+  ["ffmpeg", "-hide_banner", "-i", input_path.clone(), "-af", filter, "-f", "null", "-"]
+}
+
+// FFmpeg timestamps use decimal seconds with microsecond precision.
+priv fn timestamp(seconds: f64) -> str {
+  let text = ""
+  text.push_f64_trimmed(seconds, 6)
+  text
+}
+
+pub fn trim_clip_args(input_path: str, output_path: str, p: TrimParams) -> Vec<str> {
+  [
+    "ffmpeg", "-hide_banner", "-y",
+    "-ss", timestamp(p.start_sec), "-to", timestamp(p.end_sec),
+    "-i", input_path.clone(), "-c", "copy", output_path.clone(),
+  ]
+}
+
+pub fn normalize_audio_args(input_path: str, output_path: str, p: LoudnormParams) -> Vec<str> {
+  let filter = "loudnorm=I=${decimal(p.target_lufs)}:TP=${decimal(p.true_peak_db)}:LRA=${decimal(p.lra)}"
+  ["ffmpeg", "-hide_banner", "-y", "-i", input_path.clone(), "-af", filter, output_path.clone()]
+}
+
+pub fn export_vertical_args(input_path: str, output_path: str, p: VerticalParams) -> Vec<str> {
+  let size = "${p.width}:${p.height}"
+  let filter = "scale=${size}:force_original_aspect_ratio=increase,crop=$size"
+  [
+    "ffmpeg", "-hide_banner", "-y", "-i", input_path.clone(), "-vf", filter,
+    "-c:v", "libx264", "-preset", "medium", "-crf", "${p.crf}",
+    "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", output_path.clone(),
+  ]
+}

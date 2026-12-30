@@ -1,0 +1,75 @@
+namespace blood_media_mcp
+
+@derive(Copy)
+pub struct NoiseParams {
+  noise_db: f64,
+  min_duration_sec: f64,
+}
+
+@derive(Copy)
+pub struct TrimParams {
+  start_sec: f64,
+  end_sec: f64,
+}
+
+@derive(Copy)
+pub struct LoudnormParams {
+  target_lufs: f64,
+  true_peak_db: f64,
+  lra: f64,
+}
+
+@derive(Copy)
+pub struct VerticalParams {
+  width: u64,
+  height: u64,
+  crf: u64,
+}
+
+pub fn valid_noise_params(p: NoiseParams) -> bool {
+  p.noise_db >= -90.0 && p.noise_db <= 0.0
+    && p.min_duration_sec >= 0.05 && p.min_duration_sec <= 60.0
+}
+
+pub fn valid_trim_params(p: TrimParams) -> bool {
+  std.f64.is_finite(p.end_sec) && p.start_sec >= 0.0 && p.end_sec > p.start_sec
+}
+
+pub fn valid_loudnorm_params(p: LoudnormParams) -> bool {
+  p.target_lufs >= -36.0 && p.target_lufs <= -5.0
+    && p.true_peak_db >= -9.0 && p.true_peak_db <= 0.0
+    && p.lra >= 1.0 && p.lra <= 20.0
+}
+
+pub fn valid_vertical_params(p: VerticalParams) -> bool {
+  // Even dimensions required by yuv420p H.264 encoders.
+  p.width >= 360u64 && p.width <= 2160u64 && (p.width % 2u64 == 0u64)
+    && p.height >= 640u64 && p.height <= 3840u64 && (p.height % 2u64 == 0u64)
+    && p.crf >= 14u64 && p.crf <= 35u64
+}
+
+// FFmpeg treats a scheme at the beginning of a path as a protocol, even
+// when the argument was passed directly to exec. Allow local drive paths.
+pub fn validate_path(path: str) -> Result<str, MediaError> {
+  if path.len() == 0 || path.starts_with("-") || path.contains("\u{0000}") {
+    return .Err(.UnsafePath)
+  }
+  let bytes: [u8] = path
+  for i in 0..bytes.len() {
+    if bytes[i] == '/' || bytes[i] == '\\' { break }
+    if bytes[i] == ':' {
+      let drive = (bytes[0] >= 'A' && bytes[0] <= 'Z') || (bytes[0] >= 'a' && bytes[0] <= 'z')
+      if i != 1 || !drive || bytes.len() < 3 || (bytes[2] != '/' && bytes[2] != '\\') {
+        return .Err(.UnsafePath)
+      }
+      break
+    }
+  }
+  .Ok(path.clone())
+}
+
+pub fn validate_output_path(input_path: str, output_path: str) -> Result<str, MediaError> {
+  let path = validate_path(output_path)?
+  if path == input_path { return .Err(.SameInputOutput) }
+  .Ok(path)
+}

@@ -1,0 +1,208 @@
+namespace blood_media_mcp
+
+test "catalog parses all five schemas and advertises the server identity" {
+  assert server_name() == "blood-media-mcp"
+  assert server_version() == "0.1.0"
+  let catalog = media_catalog()?
+  let tools = catalog.tools()
+  assert tools.len() == 5
+  assert tools[0].name == "probe_media"
+  assert tools[1].name == "detect_silence"
+  assert tools[2].name == "trim_clip"
+  assert tools[3].name == "normalize_audio"
+  assert tools[4].name == "export_vertical"
+  for tool in tools {
+    assert tool.input_schema.as_str().contains(r#""additionalProperties":false"#)
+  }
+}
+
+test "empty, option, NUL and protocol paths are unsafe" {
+  assert validate_path("") is .Err(.UnsafePath)
+  assert validate_path("-i") is .Err(.UnsafePath)
+  assert validate_path("in\u{0000}.wav") is .Err(.UnsafePath)
+  assert validate_path("pipe:0") is .Err(.UnsafePath)
+  assert validate_output_path("a", "https://example.invalid/out") is .Err(.UnsafePath)
+  assert validate_output_path("a", "-") is .Err(.UnsafePath)
+  assert validate_output_path("a", "a") is .Err(.SameInputOutput)
+  assert validate_path("./-dash.mp4")? == "./-dash.mp4"
+  assert validate_path(r#"C:\My files\a.wav"#)? == r#"C:\My files\a.wav"#
+}
+
+test "path validation never interprets metacharacters as arguments" (seed: u64, mut random: std.Tape) {
+  let n = random.pick(10000)
+  let path = "clip $n ; | && ' out.mp4"
+  assert validate_path("-$path") is .Err(.UnsafePath)
+  assert validate_path("$path\u{0000}$n") is .Err(.UnsafePath)
+  assert validate_output_path(path, path) is .Err(.SameInputOutput)
+  let argv = probe_media_args(validate_path(path)?)
+  assert argv.len() == 8
+  assert argv[7] == path
+}
+
+test "noise and minimum duration include their endpoints only" {
+  assert valid_noise_params(NoiseParams { noise_db: -90.0, min_duration_sec: 0.05 })
+  assert valid_noise_params(NoiseParams { noise_db: 0.0, min_duration_sec: 60.0 })
+  assert !valid_noise_params(NoiseParams { noise_db: -90.01, min_duration_sec: 1.0 })
+  assert !valid_noise_params(NoiseParams { noise_db: 0.1, min_duration_sec: 1.0 })
+  assert !valid_noise_params(NoiseParams { noise_db: -20.0, min_duration_sec: 0.049 })
+  assert !valid_noise_params(NoiseParams { noise_db: -20.0, min_duration_sec: 60.1 })
+}
+
+test "trim requires finite increasing nonnegative times" {
+  assert valid_trim_params(TrimParams { start_sec: 0.0, end_sec: 0.5 })
+  assert !valid_trim_params(TrimParams { start_sec: -0.1, end_sec: 1.0 })
+  assert !valid_trim_params(TrimParams { start_sec: 1.0, end_sec: 1.0 })
+  assert !valid_trim_params(TrimParams { start_sec: 2.0, end_sec: 1.0 })
+  assert !valid_trim_params(TrimParams { start_sec: 0.0, end_sec: std.f64.from_bits(0x7ff0_0000_0000_0000u64) })
+}
+
+test "loudnorm bounds apply independently" {
+  let low = LoudnormParams { target_lufs: -36.0, true_peak_db: -9.0, lra: 1.0 }
+  let high = LoudnormParams { target_lufs: -5.0, true_peak_db: 0.0, lra: 20.0 }
+  assert valid_loudnorm_params(low)
+  assert valid_loudnorm_params(high)
+  assert !valid_loudnorm_params(LoudnormParams { target_lufs: -36.1, ..low })
+  assert !valid_loudnorm_params(LoudnormParams { target_lufs: -4.9, ..high })
+  assert !valid_loudnorm_params(LoudnormParams { true_peak_db: -9.1, ..low })
+  assert !valid_loudnorm_params(LoudnormParams { true_peak_db: 0.1, ..high })
+  assert !valid_loudnorm_params(LoudnormParams { lra: 0.9, ..low })
+  assert !valid_loudnorm_params(LoudnormParams { lra: 20.1, ..high })
+}
+
+test "vertical numeric limits include both endpoints" {
+  let low = VerticalParams { width: 360, height: 640, crf: 14 }
+  let high = VerticalParams { width: 2160, height: 3840, crf: 35 }
+  assert valid_vertical_params(low)
+  assert valid_vertical_params(high)
+  assert !valid_vertical_params(VerticalParams { width: 358, ..low })
+  assert !valid_vertical_params(VerticalParams { width: 2162, ..high })
+  assert !valid_vertical_params(VerticalParams { height: 638, ..low })
+  assert !valid_vertical_params(VerticalParams { height: 3842, ..high })
+  assert !valid_vertical_params(VerticalParams { crf: 13, ..low })
+  assert !valid_vertical_params(VerticalParams { crf: 36, ..high })
+}
+
+test "vertical dimensions must be even across the permitted range" (seed: u64, mut random: std.Tape) {
+  let w = 360u64 + random.pick(900) * 2
+  let h = 640u64 + random.pick(1600) * 2
+  let p = VerticalParams { width: w, height: h, crf: 14 + random.pick(21) }
+  assert valid_vertical_params(p)
+  assert !valid_vertical_params(VerticalParams { width: w + 1, ..p })
+  assert !valid_vertical_params(VerticalParams { height: h + 1, ..p })
+  let argv = export_vertical_args("in", "out", p)
+  assert argv[6] == "scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h}"
+  assert argv[12] == "${p.crf}"
+}
+
+// Use real session events so decoding, defaulting and validation run together
+// without invoking a filesystem or process layer.
+priv fn tool_call(name: str, args: str) -> mcp.Tool.Call fails { mcp.Error } {
+  let config = mcp.Session.Config.new(server_name(), server_version())
+  let session = mcp.Session.new(move config, media_catalog()?)?
+  let _ = session.feed(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}"#)
+  let _ = session.feed(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
+  let request = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"$name\",\"arguments\":$args}}"
+  let event = session.feed(request)
+  let .Some(.CallTool(call)) = move event else {
+    fail mcp.Error { kind: .InvalidConfig, message: "No call event for $name" }
+  }
+  call
+}
+
+test "probe and silence requests produce exact discrete arguments" {
+  let probe = prepare(tool_call("probe_media", r#"{"input_path":"a b.mp4"}"#)?)?
+  assert probe.argv == ["ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", "-show_streams", "a b.mp4"]
+  let quiet = prepare(tool_call("detect_silence", r#"{"input_path":"in.wav"}"#)?)?
+  assert quiet.argv == ["ffmpeg", "-hide_banner", "-i", "in.wav", "-af", "silencedetect=noise=-30dB:d=0.6", "-f", "null", "-"]
+  let custom = prepare(tool_call("detect_silence", r#"{"input_path":"a","noise_db":-20.5,"min_duration_sec":2}"#)?)?
+  assert custom.argv[5] == "silencedetect=noise=-20.5dB:d=2"
+}
+
+test "write tools preserve paths and use the documented filters and codecs" {
+  let trim = prepare(tool_call("trim_clip", r#"{"input_path":"a","output_path":"b c","start_sec":12.5,"end_sec":58}"#)?)?
+  assert trim.argv == ["ffmpeg", "-hide_banner", "-y", "-ss", "12.5", "-to", "58", "-i", "a", "-c", "copy", "b c"]
+  let paths = r#"{"input_path":"in","output_path":"out"}"#
+  let norm = prepare(tool_call("normalize_audio", paths)?)?
+  assert norm.argv == ["ffmpeg", "-hide_banner", "-y", "-i", "in", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "out"]
+  let video = prepare(tool_call("export_vertical", paths)?)?
+  assert video.argv == [
+    "ffmpeg", "-hide_banner", "-y", "-i", "in", "-vf",
+    "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920",
+    "-c:v", "libx264", "-preset", "medium", "-crf", "20",
+    "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "out",
+  ]
+}
+
+test "invalid tool requests fail during preparation" {
+  let missing = tool_call("probe_media", "{}")?
+  assert (try prepare(missing)) is .Err(.InvalidInput)
+  let extra = tool_call("probe_media", r#"{"input_path":"a","other":0}"#)?
+  assert (try prepare(extra)) is .Err(.InvalidInput)
+  let wrong = tool_call("detect_silence", r#"{"input_path":"a","noise_db":"-30"}"#)?
+  assert (try prepare(wrong)) is .Err(.InvalidInput)
+  let dash = tool_call("trim_clip", r#"{"input_path":"a","output_path":"-y","start_sec":0,"end_sec":1}"#)?
+  assert (try prepare(dash)) is .Err(.UnsafePath)
+  let same = tool_call("normalize_audio", r#"{"input_path":"a","output_path":"a"}"#)?
+  assert (try prepare(same)) is .Err(.SameInputOutput)
+  let odd = tool_call("export_vertical", r#"{"input_path":"a","output_path":"b","width":361}"#)?
+  assert (try prepare(odd)) is .Err(.InvalidInput)
+}
+
+test "parser ignores banners, malformed numbers and unmatched ends" {
+  assert parse_silence_lines("").is_empty()
+  let noise = "ffmpeg version 7\nmetadata: silence_start: 0\nsilence_start: bad\nsilence_end: 2\n"
+  assert parse_silence_lines(noise).is_empty()
+  let log = "silence_start: 3\nsilence_end: 1\nsilence_end: NaN\nsilence_end: nope\nsilence_end: 4"
+  let got = parse_silence_lines(log)
+  assert got.len() == 1
+  assert got[0].start_sec == 3.0 && got[0].end_sec == 4.0
+}
+
+test "parser pairs filter lines across progress, CRLF and missing final newline" {
+  let log = "time=0\rsilence_start: -0.0\r\n[silencedetect @ 0x1] silence_end: 1.25 | silence_duration: 1.25\n[Parsed_silencedetect_0 @ 0x2] silence_start: 2e0\nsilence_end: 3.5e0"
+  let got = parse_silence_lines(log)
+  assert got.len() == 2
+  assert got[0].start_sec == 0.0 && got[0].duration_sec == 1.25
+  assert got[1].start_sec == 2.0 && got[1].end_sec == 3.5
+  assert got[1].duration_sec == 1.5 && got[1].open is .None
+}
+
+test "trailing silence is marked open without guessing a duration" {
+  let got = parse_silence_lines("silence_start: 1.25\n")
+  assert got.len() == 1
+  assert got[0].open == .Some(true)
+  assert got[0].end_sec == got[0].start_sec && got[0].duration_sec == 0.0
+}
+
+test "silence intervals stay ordered with arbitrary endpoints" (seed: u64, mut random: std.Tape) {
+  let a = random.pick(10000)
+  let b = random.pick(10000)
+  let got = parse_silence_lines("silence_start: ${a}e-2\nsilence_end: ${b}e-2\nsilence_start: -1.2\nsilence_end: 0")
+  assert !got.is_empty()
+  for segment in got {
+    assert segment.start_sec >= 0.0
+    assert segment.end_sec >= segment.start_sec
+    assert segment.duration_sec == segment.end_sec - segment.start_sec
+  }
+}
+
+test "runner maps overflow, spawn errors and nonzero exits without a real process" {
+  assert spawn_error(.NotFound) == .BinaryMissing
+  let overflow = std.sys.BytesOutput { status: .Code(0), stdout: b"{}", truncated: true }
+  assert process_output(overflow) is .Err(.ProcessFailed(_))
+  let bad = std.sys.BytesOutput { status: .Code(1), stdout: [], stderr: b"invalid codec" }
+  let .Err(err) = process_output(bad) else { assert false; return }
+  let result = tool_error(err)
+  assert result.is_error()
+  let .Some(value) = result.structured else { assert false; return }
+  assert value.as_str().contains("PROCESS_FAILED")
+  assert value.as_str().contains("invalid codec")
+}
+
+test "probe returns a JSON object and rejects malformed or non-object output" {
+  let result = probe_result(" { \"streams\": [] }\n")?
+  let .Some(value) = result.structured else { assert false; return }
+  assert value.as_str() == r#"{"streams":[]}"#
+  assert (try probe_result("{")) is .Err(.ParseError)
+  assert (try probe_result("[]")) is .Err(.ParseError)
+}

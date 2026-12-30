@@ -1,0 +1,84 @@
+namespace blood_media_mcp
+
+priv const CAPTURE_LIMIT: u64 = 8_388_608
+priv const ERROR_TAIL: u64 = 2048
+
+pub struct ProcessOutput {
+  exit_code: i64
+  stdout: str
+  stderr: str
+}
+
+priv fn spawn_error(kind: std.sys.IoKind) -> MediaError {
+  if kind is .NotFound { return .BinaryMissing }
+  .ProcessFailed("Could not start or read the media process")
+}
+
+priv fn process_output(out: std.sys.BytesOutput) -> Result<ProcessOutput, MediaError> {
+  if out.spawn is .Some(err) { return .Err(spawn_error(err.kind)) }
+  if out.truncated { return .Err(.ProcessFailed("Process exceeded the 8 MiB capture limit")) }
+  if out.timed_out { return .Err(.ProcessFailed("Process timed out")) }
+  if !(out.status is .Code(0)) {
+    let bytes = out.stderr.view_of()
+    let start = bytes.len().saturating_sub(ERROR_TAIL)
+    let tail = std.text.from_utf8_lossy(bytes[start..]).trim()
+    let reason = match out.status {
+      .Code(code) => "Exit code $code",
+      .Signal(number) => "Signal $number",
+      .Unknown => "Unknown exit status",
+    }
+    return .Err(.ProcessFailed("$reason $tail"))
+  }
+  let .Ok(stdout) = try std.bytes.to_str(out.stdout) else { return .Err(.ParseError) }
+  .Ok(ProcessOutput {
+    exit_code: 0,
+    stdout,
+    stderr: std.text.from_utf8_lossy(out.stderr),
+  })
+}
+
+pub fn run_command(program: str, args: [str]) -> Result<ProcessOutput, MediaError>
+  needs { std.sys.Process }
+{
+  if program != "ffprobe" && program != "ffmpeg" { return .Err(.InvalidInput) }
+  let cmd = std.sys.command(program)
+  for arg in args { std.sys.arg(mut cmd, arg) }
+  // run_bytes enforces the limit while draining both pipes and stops an
+  // overflowing child. Never parse partial JSON or a partial silence log.
+  match try std.sys.run_bytes(cmd, CAPTURE_LIMIT) {
+    .Ok(out) => process_output(out),
+    .Err(err) => .Err(spawn_error(err.kind)),
+  }
+}
+
+// Fs.stat uses lstat. Follow input links, but never write through an output
+// link or let -y truncate an existing hard link to the source.
+priv fn check_files(input_path: str, output_path: Option<str>)
+  needs { std.sys.Fs } fails { MediaError }
+{
+  let source = std.sys.Fs.resolve(input_path) catch {
+    std.sys.IoError { .. } => fail .InvalidInput
+  }
+  let input = std.sys.Fs.stat(source) catch {
+    std.sys.IoError { .. } => fail .InvalidInput
+  }
+  if !(input.kind is .File) { fail .UnsafePath }
+  if output_path is .Some(path) {
+    let dest = std.sys.Fs.stat(path) catch {
+      std.sys.IoError { kind: .NotFound, .. } => return,
+      std.sys.IoError { .. } => fail .UnsafePath,
+    }
+    if !(dest.kind is .File) { fail .UnsafePath }
+    if input.file_id() is .Some(id) && dest.file_id() == .Some(id) {
+      fail .SameInputOutput
+    }
+  }
+}
+
+priv fn output_size(path: str) -> u64 needs { std.sys.Fs } fails { MediaError } {
+  let info = std.sys.Fs.stat(path) catch {
+    std.sys.IoError { .. } => fail .ProcessFailed("Cannot read output metadata")
+  }
+  if !(info.kind is .File) { fail .ProcessFailed("Expected a regular output file") }
+  info.len
+}

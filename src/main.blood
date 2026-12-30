@@ -1,0 +1,184 @@
+namespace blood_media_mcp
+
+pub fn server_name() -> str { "blood-media-mcp" }
+pub fn server_version() -> str { "0.1.0" }
+
+priv fn media_catalog() -> mcp.Catalog fails { mcp.Error } {
+  mcp.Catalog.new(tools: [
+    mcp.Tool.new("probe_media", "Inspect container and stream metadata.", mcp.Schema.parse(probe_media_schema())?),
+    mcp.Tool.new("detect_silence", "Find quiet audio intervals in seconds.", mcp.Schema.parse(detect_silence_schema())?),
+    mcp.Tool.new("trim_clip", "Stream-copy a clip between two timestamps.", mcp.Schema.parse(trim_clip_schema())?),
+    mcp.Tool.new("normalize_audio", "Normalize audio loudness in a single pass.", mcp.Schema.parse(normalize_audio_schema())?),
+    mcp.Tool.new("export_vertical", "Scale and center-crop to vertical H.264/AAC video.", mcp.Schema.parse(export_vertical_schema())?),
+  ])?
+}
+
+priv struct MediaJob {
+  input_path: str
+  output_path: Option<str> = .None
+  argv: Vec<str>
+}
+
+priv fn decode_input<T: std.Json>(call: mcp.Tool.Call) -> T fails { MediaError } {
+  let .Ok(args) = try call.decode<T>() else { fail .InvalidInput }
+  args
+}
+
+// Decode and validate the entire request before touching the filesystem.
+priv fn prepare(call: mcp.Tool.Call) -> MediaJob fails { MediaError } {
+  match call.name {
+    "probe_media" => {
+      let args = decode_input<ProbeInput>(call)?
+      let input_path = validate_path(args.input_path)?
+      let argv = probe_media_args(input_path)
+      MediaJob { input_path, argv }
+    }
+    "detect_silence" => {
+      let args = decode_input<SilenceInput>(call)?
+      let input_path = validate_path(args.input_path)?
+      let p = NoiseParams { noise_db: args.noise_db, min_duration_sec: args.min_duration_sec }
+      if !valid_noise_params(p) { fail .InvalidInput }
+      let argv = detect_silence_args(input_path, p)
+      MediaJob { input_path, argv }
+    }
+    "trim_clip" => {
+      let args = decode_input<TrimInput>(call)?
+      let input_path = validate_path(args.input_path)?
+      let output = validate_output_path(input_path, args.output_path)?
+      let p = TrimParams { start_sec: args.start_sec, end_sec: args.end_sec }
+      if !valid_trim_params(p) { fail .InvalidInput }
+      let argv = trim_clip_args(input_path, output, p)
+      MediaJob { input_path, output_path: .Some(output), argv }
+    }
+    "normalize_audio" => {
+      let args = decode_input<NormalizeInput>(call)?
+      let input_path = validate_path(args.input_path)?
+      let output = validate_output_path(input_path, args.output_path)?
+      let p = LoudnormParams { target_lufs: args.target_lufs, true_peak_db: args.true_peak_db, lra: args.lra }
+      if !valid_loudnorm_params(p) { fail .InvalidInput }
+      let argv = normalize_audio_args(input_path, output, p)
+      MediaJob { input_path, output_path: .Some(output), argv }
+    }
+    "export_vertical" => {
+      let args = decode_input<VerticalInput>(call)?
+      let input_path = validate_path(args.input_path)?
+      let output = validate_output_path(input_path, args.output_path)?
+      let p = VerticalParams { width: args.width, height: args.height, crf: args.crf }
+      if !valid_vertical_params(p) { fail .InvalidInput }
+      let argv = export_vertical_args(input_path, output, p)
+      MediaJob { input_path, output_path: .Some(output), argv }
+    }
+    _ => fail .InvalidInput,
+  }
+}
+
+priv fn probe_result(stdout: str) -> mcp.Tool.Result fails { MediaError } {
+  let .Ok(obj) = try mcp.JsonObject.parse(stdout) else { fail .ParseError }
+  let text = obj.as_str().to_owned()
+  mcp.Tool.Result { content: [.Text(text)], structured: .Some(obj.into_value()) }
+}
+
+priv fn structured<T: std.Json>(value: T) -> mcp.Tool.Result fails { MediaError } {
+  let .Ok(result) = try mcp.Tool.Result.structured<T>(value) else { fail .ParseError }
+  result
+}
+
+priv fn execute(call: mcp.Tool.Call) -> mcp.Tool.Result
+  needs { std.sys.Fs, std.sys.Process } fails { MediaError }
+{
+  let job = prepare(call)?
+  check_files(job.input_path, job.output_path)?
+  let argv = job.argv.view_of()
+  let out = run_command(argv[0], argv[1..])?
+  if job.output_path is .Some(path) {
+    return structured(WrittenFile { output_path: path.clone(), size_bytes: output_size(path)? })?
+  }
+  if call.name == "probe_media" { return probe_result(out.stdout)? }
+  structured(parse_silence_lines(out.stderr))?
+}
+
+priv fn tool_error(err: MediaError) -> mcp.Tool.Result {
+  let message = match err {
+    .InvalidInput => "Invalid arguments or missing input file",
+    .UnsafePath => "Expected a safe local file path",
+    .SameInputOutput => "Output must differ from input",
+    .BinaryMissing => "Required ffmpeg or ffprobe executable was not found",
+    .ProcessFailed(detail) => detail.clone(),
+    .ParseError => "Invalid media process output",
+  }
+  let failure = ToolFailure { code: error_code(err), message }
+  let .Ok(result) = try mcp.Tool.Result.structured(failure) else {
+    return mcp.Tool.Result.error(error_code(err))
+  }
+  result.status = .Error
+  result
+}
+
+priv fn handle_line(mut session: mcp.Session, line: [u8]) needs { std.sys.Fs, std.sys.Process } {
+  let .Some(.CallTool(call)) = session.feed(line) else { return }
+  let result = match try execute(call) {
+    .Ok(value) => value,
+    .Err(err) => tool_error(err),
+  }
+  let _ = session.reply_tool(call.id, move result)
+}
+
+priv fn flush_replies(mut session: mcp.Session) needs { std.sys.Stdio } fails { std.sys.IoError } {
+  let frames = session.take_outbound()
+  for frame in move frames {
+    let bytes = move frame.bytes
+    bytes.push_byte('\n')
+    std.sys.Stdio.write_out_no_sigpipe(bytes)?
+  }
+}
+
+// The locked mcp core exposes Session and LineFramer. Drain even when
+// feed yields no event (initialize, tools/list, ping and protocol errors).
+priv fn serve() needs { std.sys.Stdio, std.sys.Fs, std.sys.Process }
+  fails { mcp.Error, std.sys.IoError }
+{
+  let config = mcp.Session.Config.new(server_name(), server_version())
+  let session = mcp.Session.new(move config, media_catalog()?)?
+  let framer = mcp.LineFramer.new(session.max_message_bytes())?
+  let line = std.bytes.Bytes.new()
+  let chunk = std.bytes.Bytes.new()
+  loop {
+    chunk.clear()
+    let n = std.sys.Stdio.read_in_max(mut chunk, 65_536)?
+    if n == 0 { break }
+    let pos: u64 = 0
+    while pos < n {
+      match framer.feed(chunk.view_range(pos, n), mut line) {
+        .Line(consumed) => {
+          pos += consumed
+          handle_line(mut session, line)
+        }
+        .TooLong(consumed) => {
+          pos += consumed
+          session.reject_oversized()
+        }
+        .NeedMore => break,
+      }
+      flush_replies(mut session)?
+    }
+  }
+  match framer.finish_into(mut line) {
+    .Line => handle_line(mut session, line),
+    .TooLong => session.reject_oversized(),
+    .Empty => (),
+  }
+  flush_replies(mut session)?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Process } {
+  try {
+    serve()?
+    0
+  } catch {
+    mcp.Error { message, .. } => {
+      std.sys.Stdio.eprintln("blood-media-mcp: $message")
+      1
+    }
+    std.sys.IoError { .. } => 1,
+  }
+}

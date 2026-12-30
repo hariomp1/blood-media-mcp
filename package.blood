@@ -1,0 +1,9 @@
+Package {
+  name: "blood_media_mcp"
+  version: "0.1.0"
+  entry: "blood_media_mcp.main"
+  caps: [.Fs, .Process, .Stdio]
+  test_caps: [.Fs, .Process]
+  deps: [Dep { name: "mcp", source: .Blood }]
+  test_deps: []
+}

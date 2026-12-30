@@ -1,0 +1,35 @@
+# Blood toolchain cache and build artifacts
+.blood/
+target/
+dist/
+*.exe
+*.wasm
+*.o
+*.a
+*.so
+*.dylib
+.local-api-refs.txt
+
+# Test/sample generated media outputs
+tmp_out/
+*.tmp.mp4
+*.tmp.mov
+*.tmp.mkv
+*.tmp.wav
+*.tmp.mp3
+*.tmp.m4a
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Python helper caches
+__pycache__/
+*.pyc
+
+# Local release binary
+/blood_media_mcp

@@ -1,0 +1,60 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+env:
+  BLOOD_CPU: generic
+  BLOOD_VERSION: "0.0.28"
+
+jobs:
+  build-linux:
+    name: Build Linux x86_64 Release
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install FFmpeg (for tests)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Install Blood toolchain
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh | sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          "$HOME/.blood/bin/blood" --version
+
+      - name: Test and build release
+        run: |
+          blood pkg fetch
+          blood test
+          blood build --release
+
+      - name: Package binary and checksum
+        run: |
+          mkdir -p dist
+          # Adjust the binary path below to match your installed Blood compiler output layout.
+          BIN="./blood_media_mcp"
+          if [ ! -x "$BIN" ]; then
+            echo "Could not locate built binary; update release.yml with the exact build output path." >&2
+            exit 1
+          fi
+          cp "$BIN" dist/blood-media-mcp
+          tar -czf "dist/blood-media-mcp-${GITHUB_REF_NAME}-linux-x86_64.tar.gz" -C dist blood-media-mcp
+          (cd dist && sha256sum "blood-media-mcp-${GITHUB_REF_NAME}-linux-x86_64.tar.gz" > SHA256SUMS.txt)
+
+      - name: Upload GitHub Release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/blood-media-mcp-*.tar.gz
+            dist/SHA256SUMS.txt
+          generate_release_notes: true

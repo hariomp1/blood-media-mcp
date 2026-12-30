@@ -1,0 +1,100 @@
+// Tool contracts, validation bounds, and error taxonomy for blood-media-mcp.
+// Mirrors `docs/tool-reference.md`.
+
+namespace blood_media_mcp
+
+@derive(Eq, Show)
+pub enum MediaError {
+  InvalidInput,
+  UnsafePath,
+  SameInputOutput,
+  BinaryMissing,
+  ProcessFailed { detail: str },
+  ParseError,
+}
+
+pub fn error_code(err: MediaError) -> str {
+  match err {
+    .InvalidInput => "INVALID_INPUT",
+    .UnsafePath => "UNSAFE_PATH",
+    .SameInputOutput => "SAME_INPUT_OUTPUT",
+    .BinaryMissing => "BINARY_MISSING",
+    .ProcessFailed(_) => "PROCESS_FAILED",
+    .ParseError => "PARSE_ERROR",
+  }
+}
+
+pub fn probe_media_schema() -> str {
+  r#"{"type":"object","properties":{"input_path":{"type":"string","minLength":1,"description":"Path to media file to inspect"}},"required":["input_path"],"additionalProperties":false}"#
+}
+
+pub fn detect_silence_schema() -> str {
+  r#"{"type":"object","properties":{"input_path":{"type":"string","minLength":1},"noise_db":{"type":"number","minimum":-90,"maximum":0,"default":-30},"min_duration_sec":{"type":"number","minimum":0.05,"maximum":60,"default":0.6}},"required":["input_path"],"additionalProperties":false}"#
+}
+
+pub fn trim_clip_schema() -> str {
+  r#"{"type":"object","properties":{"input_path":{"type":"string","minLength":1},"output_path":{"type":"string","minLength":1},"start_sec":{"type":"number","minimum":0},"end_sec":{"type":"number","exclusiveMinimum":0}},"required":["input_path","output_path","start_sec","end_sec"],"additionalProperties":false}"#
+}
+
+pub fn normalize_audio_schema() -> str {
+  r#"{"type":"object","properties":{"input_path":{"type":"string","minLength":1},"output_path":{"type":"string","minLength":1},"target_lufs":{"type":"number","minimum":-36,"maximum":-5,"default":-16},"true_peak_db":{"type":"number","minimum":-9,"maximum":0,"default":-1.5},"lra":{"type":"number","minimum":1,"maximum":20,"default":11}},"required":["input_path","output_path"],"additionalProperties":false}"#
+}
+
+pub fn export_vertical_schema() -> str {
+  r#"{"type":"object","properties":{"input_path":{"type":"string","minLength":1},"output_path":{"type":"string","minLength":1},"width":{"type":"integer","minimum":360,"multipleOf":2,"maximum":2160,"default":1080},"height":{"type":"integer","minimum":640,"multipleOf":2,"maximum":3840,"default":1920},"crf":{"type":"integer","minimum":14,"maximum":35,"default":20}},"required":["input_path","output_path"],"additionalProperties":false}"#
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct ProbeInput {
+  input_path: str
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct SilenceInput {
+  input_path: str
+  noise_db: f64 = -30.0
+  min_duration_sec: f64 = 0.6
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct TrimInput {
+  input_path: str
+  output_path: str
+  start_sec: f64
+  end_sec: f64
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct NormalizeInput {
+  input_path: str
+  output_path: str
+  target_lufs: f64 = -16.0
+  true_peak_db: f64 = -1.5
+  lra: f64 = 11.0
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct VerticalInput {
+  input_path: str
+  output_path: str
+  width: u64 = 1080
+  height: u64 = 1920
+  crf: u64 = 20
+}
+
+@derive(std.Json)
+priv struct WrittenFile {
+  output_path: str
+  size_bytes: u64
+}
+
+@derive(std.Json)
+priv struct ToolFailure {
+  code: str
+  message: str
+}

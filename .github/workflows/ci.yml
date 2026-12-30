@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: ["main", "dev"]
+  pull_request:
+    branches: ["main", "dev"]
+
+env:
+  BLOOD_CPU: generic
+  BLOOD_VERSION: "0.0.28"
+
+jobs:
+  check-test-build:
+    name: Blood check, test, lint & build
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffmpeg -version | head -n 1
+          ffprobe -version | head -n 1
+
+      - name: Install Blood toolchain
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh | sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          "$HOME/.blood/bin/blood" --version
+
+      - name: Check Python smoke test syntax
+        run: python3 -m py_compile scripts/smoke_test_mcp.py
+
+      - name: Fetch Blood packages and check
+        run: |
+          blood pkg fetch
+          blood check
+
+      - name: Run test suite
+        run: blood test
+
+      - name: Run Blood linter
+        run: blood lint
+
+      - name: Build release binary
+        run: blood build --release

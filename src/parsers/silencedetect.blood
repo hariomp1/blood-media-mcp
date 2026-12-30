@@ -1,0 +1,57 @@
+namespace blood_media_mcp
+
+@derive(std.Json)
+pub struct SilenceSegment {
+  start_sec: f64
+  end_sec: f64
+  duration_sec: f64
+  // An unmatched start has no known end. Keep numeric fields usable and
+  // distinguish that case from a measured segment of zero length.
+  @std.Json(omit_empty: true)
+  open: Option<bool> = .None
+}
+
+priv fn silence_time(text: str) -> Option<f64> {
+  let .Ok(value) = try std.num.parse_f64(text.trim()) else { return .None }
+  if !std.f64.is_finite(value) { return .None }
+  .Some(if value > 0.0 { value } else { 0.0 })
+}
+
+priv fn silence_line(line: str, mut pending: Option<f64>, mut segments: Vec<SilenceSegment>) {
+  let message = line.trim()
+  if message.starts_with("[silencedetect @") || message.starts_with("[Parsed_silencedetect_") {
+    let .Ok(close) = try message.find("]") else { return }
+    message = message[close + 1..].trim()
+  }
+  if message.starts_with("silence_start:") {
+    if silence_time(message["silence_start:".len()..]) is .Some(start) {
+      pending = .Some(start)
+    }
+    return
+  }
+  if !message.starts_with("silence_end:") { return }
+  let .Some(start) = pending else { return }
+  let sep = message.find("|") ?? message.len()
+  let .Some(end) = silence_time(message["silence_end:".len()..sep]) else { return }
+  if end < start { return }
+  // Derive the duration from the endpoints, even if the log omitted it
+  // or rounded it differently from the timestamps.
+  segments.push(SilenceSegment { start_sec: start, end_sec: end, duration_sec: end - start })
+  pending = .None
+}
+
+pub fn parse_silence_lines(stderr: str) -> Vec<SilenceSegment> {
+  let segments: Vec<SilenceSegment> = []
+  let pending: Option<f64> = .None
+  let at: u64 = 0
+  // Progress updates often use a bare CR instead of a newline.
+  while at < stderr.len() {
+    let end = std.bytes.find_byte2(stderr, at, stderr.len(), '\r', '\n')
+    silence_line(stderr[at..end], mut pending, mut segments)
+    at = end + 1
+  }
+  if pending is .Some(start) {
+    segments.push(SilenceSegment { start_sec: start, end_sec: start, duration_sec: 0.0, open: .Some(true) })
+  }
+  segments
+}
