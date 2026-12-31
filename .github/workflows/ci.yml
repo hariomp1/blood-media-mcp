@@ -48,3 +48,6 @@ jobs:
 
       - name: Build release binary
         run: blood build --release
+
+      - name: Run end-to-end MCP smoke tests (all 5 tools)
+        run: python3 scripts/smoke_test_mcp.py --bin ./blood_media_mcp --all-tools
