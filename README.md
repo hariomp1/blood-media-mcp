@@ -7,6 +7,18 @@ A lightweight, single-binary **Model Context Protocol (MCP)** server for local *
 >
 > The server uses the locked MCP core for JSON-RPC framing and sessions, and Blood's bounded process API for FFmpeg and FFprobe.
 
+![blood-media-mcp demo](docs/demo.gif)
+
+## Quick Install (Linux x86_64 / WSL2)
+
+```bash
+curl -LO https://github.com/hariomp1/blood-media-mcp/releases/download/v0.1.1/blood-media-mcp-v0.1.1-linux-x86_64.tar.gz
+curl -LO https://github.com/hariomp1/blood-media-mcp/releases/download/v0.1.1/SHA256SUMS.txt
+sha256sum -c SHA256SUMS.txt
+tar -xzf blood-media-mcp-v0.1.1-linux-x86_64.tar.gz
+chmod +x blood-media-mcp
+```
+
 ## Why Blood + FFmpeg?
 
 Most local media MCP servers require Python (`uv`/`pip`) or Node.js (`npm`/`npx`) environments. Building directly on Blood's native compiler and built-in `pkg/mcp` package aims to deliver:
