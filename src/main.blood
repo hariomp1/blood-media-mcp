@@ -1,7 +1,7 @@
 namespace blood_media_mcp
 
 pub fn server_name() -> str { "blood-media-mcp" }
-pub fn server_version() -> str { "0.1.0" }
+pub fn server_version() -> str { "0.1.1" }
 
 priv fn media_catalog() -> mcp.Catalog fails { mcp.Error } {
   mcp.Catalog.new(tools: [

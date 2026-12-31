@@ -1,6 +1,6 @@
 Package {
   name: "blood_media_mcp"
-  version: "0.1.0"
+  version: "0.1.1"
   entry: "blood_media_mcp.main"
   caps: [.Fs, .Process, .Stdio]
   test_caps: [.Fs, .Process]

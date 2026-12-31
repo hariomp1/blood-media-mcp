@@ -5,9 +5,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-31
+
+### Added
+- Full end-to-end `--all-tools` mode in `scripts/smoke_test_mcp.py` exercising `probe_media`, `detect_silence`, `trim_clip`, `normalize_audio`, `export_vertical`, and invalid-timestamp rejection against a synthetic FFmpeg test clip.
+- Automated 5-tool MCP smoke test step in both `ci.yml` and `release.yml`.
+
 ### Changed
-- Derived `Copy` on `SilenceSegment` to satisfy `blood lint` with zero advisories.
-- Updated `README.md` status banner to link directly to the published `v0.1.0` release.
+- Derived `Copy` on `SilenceSegment` to satisfy `blood lint` with zero findings.
+- Upgraded `actions/checkout` to `v7` in GitHub Actions workflows for native Node.js 24 support.
+- Updated `README.md` status banner and bumped package/server version to `0.1.1`.
 
 ## [0.1.0] - 2026-12-31
 

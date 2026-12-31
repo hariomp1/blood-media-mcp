@@ -2,7 +2,7 @@
 
 A lightweight, single-binary **Model Context Protocol (MCP)** server for local **FFmpeg** and **FFprobe** workflows, written in [Blood](https://github.com/anomalyco/blood) on top of the official `pkg/mcp` package.
 
-> **Status:** `v0.1.0` released ([Linux x86_64 binary & SHA256SUMS](https://github.com/hariomp1/blood-media-mcp/releases/tag/v0.1.0)). Local check, lint, 17 unit tests, release build, and `initialize`/`tools/list`/`probe_media` smoke test pass.
+> **Status:** `v0.1.1` released ([Linux x86_64 binary & SHA256SUMS](https://github.com/hariomp1/blood-media-mcp/releases/tag/v0.1.1)). GitHub Actions CI is green across `blood check`, zero-finding `blood lint`, 17 unit/property tests, release build, and end-to-end stdio smoke tests for all 5 tools.
 > Blood (`anomalyco/blood`) is early pre-alpha (`v0.0.28` as of December 2026) with no backward-compatibility guarantees before `1.0`. Windows `x86_64` support in Blood `0.x` is also marked experimental—WSL2, Linux, or macOS Apple Silicon is recommended for running and testing stdio MCP servers until Windows process handling matures.
 >
 > The server uses the locked MCP core for JSON-RPC framing and sessions, and Blood's bounded process API for FFmpeg and FFprobe.

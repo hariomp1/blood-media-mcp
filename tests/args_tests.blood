@@ -2,7 +2,7 @@ namespace blood_media_mcp
 
 test "catalog parses all five schemas and advertises the server identity" {
   assert server_name() == "blood-media-mcp"
-  assert server_version() == "0.1.0"
+  assert server_version() == "0.1.1"
   let catalog = media_catalog()?
   let tools = catalog.tools()
   assert tools.len() == 5
