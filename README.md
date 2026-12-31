@@ -1,5 +1,7 @@
 # blood-media-mcp
 
+[![CI](https://github.com/hariomp1/blood-media-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/hariomp1/blood-media-mcp/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/hariomp1/blood-media-mcp)](https://github.com/hariomp1/blood-media-mcp/releases/latest) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 A lightweight, single-binary **Model Context Protocol (MCP)** server for local **FFmpeg** and **FFprobe** workflows, written in [Blood](https://github.com/anomalyco/blood) on top of the official `pkg/mcp` package.
 
 > **Status:** `v0.1.1` released ([Linux x86_64 binary & SHA256SUMS](https://github.com/hariomp1/blood-media-mcp/releases/tag/v0.1.1)). GitHub Actions CI is green across `blood check`, zero-finding `blood lint`, 17 unit/property tests, release build, and end-to-end stdio smoke tests for all 5 tools.
@@ -28,7 +30,7 @@ Most local media MCP servers require Python (`uv`/`pip`) or Node.js (`npm`/`npx`
 - **No shell interpolation** — every `ffmpeg` / `ffprobe` call is built as an argument array, never passed through `sh -c` or `cmd.exe /c`.
 - **Fast local iteration** — leverages Blood's effect system (`needs` / `provide`) and built-in property testing (`std.Tape`) to validate argument builders and parsers without invoking real media files.
 
-## v0.1.0 Tools
+## Tools
 
 | Tool | Underlying Binary | Purpose |
 | :--- | :--- | :--- |
@@ -72,9 +74,9 @@ See [docs/tool-reference.md](./docs/tool-reference.md) for input schemas, bounds
 
 3. **Smoke-test the compiled binary over stdio:**
    ```sh
-   python3 scripts/smoke_test_mcp.py --bin ./path-to-compiled-blood-media-mcp
+   python3 scripts/smoke_test_mcp.py --bin ./blood_media_mcp --all-tools
    ```
-   *(Pass `--media sample.mp4` to also execute a live `tools/call` for `probe_media`.)*
+   *(Runs all 5 tools against a synthetic FFmpeg clip; pass `--media sample.mp4` to test against your own file.)*
 
 ## Connecting to MCP Clients
 
@@ -142,7 +144,7 @@ blood-media-mcp/
 
 ## Roadmap
 
-- **v0.1.0** — Core 5 tools (`probe_media`, `detect_silence`, `trim_clip`, `normalize_audio`, `export_vertical`), property tests, CI green, Linux/macOS binaries.
+- **v0.1.0 / v0.1.1 (shipped)** — Core 5 tools (`probe_media`, `detect_silence`, `trim_clip`, `normalize_audio`, `export_vertical`), property tests, zero-finding lint, 5-tool end-to-end CI smoke suite, and automated Linux `x86_64` release binaries + `SHA256SUMS.txt`.
 - **v0.2.0** — `cut_silence` (one-shot auto jump-cut from detected segments), `extract_audio` (16 kHz mono WAV for Whisper), configurable timeout handling, hardware encoder detection (`vaapi` / `videotoolbox` / `nvenc`).
 - **v0.3.0** — Optional MCP Tasks progress reporting (`pkg/mcp/tasks`) for long renders and structured JSON output schemas.
 
