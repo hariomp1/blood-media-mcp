@@ -1,6 +1,6 @@
 namespace blood_media_mcp
 
-@derive(std.Json)
+@derive(Copy, std.Json)
 pub struct SilenceSegment {
   start_sec: f64
   end_sec: f64
