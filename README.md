@@ -1,6 +1,6 @@
 # blood-media-mcp
 
-[![CI](https://github.com/hariomp1/blood-media-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/hariomp1/blood-media-mcp/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/hariomp1/blood-media-mcp)](https://github.com/hariomp1/blood-media-mcp/releases/latest) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![CI](https://github.com/hariomp1/blood-media-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/hariomp1/blood-media-mcp/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/hariomp1/blood-media-mcp)](https://github.com/hariomp1/blood-media-mcp/releases/latest) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![Glama](https://glama.ai/mcp/servers/hariomp1/blood-media-mcp/badges/score.svg)](https://glama.ai/mcp/servers/hariomp1/blood-media-mcp) [![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/hariomp1/blood-media-mcp)
 
 A lightweight, single-binary **Model Context Protocol (MCP)** server for local **FFmpeg** and **FFprobe** workflows, written in [Blood](https://github.com/anomalyco/blood) on top of the official `pkg/mcp` package.
 
